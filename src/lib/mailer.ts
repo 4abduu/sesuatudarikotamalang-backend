@@ -298,6 +298,7 @@ export async function sendOtpEmail(
     };
   }
 
+  logger.info({ purpose, resendEmailId: result.data?.id }, "email OTP diterima Resend");
   return result.data;
 }
 
@@ -336,6 +337,7 @@ export async function sendAdminNotificationEmail(notification: AdminNotification
     ...renderNotificationEmail(notification),
   });
   if (result.error) throw new Error(result.error.message || "Resend gagal mengirim email admin");
+  logger.info({ resendEmailId: result.data?.id }, "email notifikasi admin diterima Resend");
 }
 
 /** Best effort: hanya dipanggil setelah akun baru berhasil dibuat, bukan saat login. */
@@ -355,7 +357,9 @@ export async function sendWelcomeEmail(user: { id: string; name: string; email: 
     });
     if (result.error) {
       logger.warn({ userId: user.id }, "provider menolak welcome email; pendaftaran tetap berhasil");
+      return;
     }
+    logger.info({ userId: user.id, resendEmailId: result.data?.id }, "welcome email diterima Resend");
   } catch {
     logger.warn({ userId: user.id }, "welcome email gagal; pendaftaran tetap berhasil");
   }
