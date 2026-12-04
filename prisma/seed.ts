@@ -13,7 +13,9 @@
  * - Menolak berjalan di NODE_ENV=production.
  *
  * Env: SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD (wajib) | SEED_DEMO_PASSWORD, SEED_DEMO_ADMIN_EMAIL,
- *      SEED_BUYER_EMAIL, SEED_DEMO_CREATOR_EMAIL, SEED_WEEKLY_OFF_DAY (1-7, ISO) (opsional)
+ *      SEED_BUYER_EMAIL, SEED_DEMO_CREATOR_EMAIL, SEED_WEEKLY_OFF_DAY (1-7, ISO),
+ *      SEED_PRACTITIONER_ADMIN_EMAIL (default demopraktisi@adminsdkm.com) (opsional).
+ * Admin praktisi memakai SEED_ADMIN_PASSWORD; admin demo lama tetap memakai SEED_DEMO_PASSWORD.
  */
 import { Prisma, PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
@@ -31,6 +33,8 @@ const DAY = 86_400_000;
 const WIB_MS = 7 * HOUR;
 const NOW = new Date();
 const HIST_DAYS = 165; // lama "riwayat" pesanan ke belakang
+const PICKUP_WINDOW_DAYS = 14;
+const GENERATED_BUYERS = 100;
 const DEADLINE_DAYS = 14; // = AppSettings.pickupDeadlineDays
 const LEAD_MINUTES = 30; // = AppSettings.pickupLeadMinutes
 
@@ -90,10 +94,11 @@ const isPast = (d: Date): boolean => d.getTime() < NOW.getTime();
 function randomTimeOnDay(ds: string, hours?: [number, number]): Date {
   const h = hours ? rint(hours[0], hours[1]) : pickHour();
   const t = wibAt(ds, `${pad(h)}:${pad(rint(0, 59))}`);
-  if (t.getTime() <= NOW.getTime() - 3 * MIN) return t;
+  const latest = NOW.getTime() - 10 * MIN; // sisakan waktu untuk settlement sintetis (maks. 9 menit)
+  if (t.getTime() <= latest) return t;
   const startOfDay = wibAt(ds, "00:01").getTime();
   const fallback = NOW.getTime() - rint(5, 600) * MIN;
-  return new Date(Math.max(startOfDay + 5 * MIN, Math.min(fallback, NOW.getTime() - 3 * MIN)));
+  return new Date(Math.min(latest, Math.max(startOfDay + 5 * MIN, fallback)));
 }
 function pickHour(): number {
   const w: Array<[number, number]> = [[8, 2], [9, 4], [10, 6], [11, 8], [12, 8], [13, 7], [14, 6], [15, 6], [16, 6], [17, 6], [18, 7], [19, 8], [20, 7], [21, 4]];
@@ -195,6 +200,21 @@ interface ProductSpec {
 }
 
 const PRODUCTS: ProductSpec[] = [
+  /* --- Koleksi tambahan untuk demo UAS --- */
+  { key: "postcard-senja-ijen", seller: "dini", cat: "postcard", name: "Kartu Pos Senja Ijen", price: 16000, short: "Ilustrasi sore di kawasan Ijen.", desc: "Kartu pos kertas matte dengan ilustrasi pepohonan dan rumah lama di kawasan Ijen.", photos: ["postcard"], added: 120, stock: 40, w: 6, q: 4.7 },
+  { key: "stiker-kuliner-malang", seller: "dini", cat: "stiker", name: "Set Stiker Kuliner Malang", price: 18000, short: "Ilustrasi jajanan khas kota.", desc: "Enam stiker vinyl ilustrasi jajanan khas Malang untuk jurnal dan botol minum.", photos: ["art"], added: 90, stock: 55, w: 7, q: 4.6 },
+  { key: "pin-bunga-tugu", seller: "bagas", cat: "pin-enamel", name: "Pin Bunga Taman Tugu", price: 33000, short: "Pin enamel bunga taman kota.", desc: "Pin enamel bermotif bunga taman kota dengan pengait ganda dan kartu kemasan.", photos: ["craft"], added: 110, stock: 30, w: 5, q: 4.8 },
+  { key: "tatakan-kayu-daun", seller: "bagas", cat: "kriya-kayu", name: "Tatakan Kayu Motif Daun", price: 27000, short: "Tatakan kayu ukir daun.", desc: "Tatakan gelas kayu dengan ukiran daun, diamplas halus dan dilapisi minyak alami.", photos: ["craft"], added: 85, stock: 28, w: 5, q: 4.5 },
+  { key: "kaos-tipografi-klojen", seller: "rara", cat: "apparel", name: "Kaos Tipografi Klojen", price: 130000, short: "Kaos sablon nama kawasan Klojen.", desc: "Kaos katun dengan tipografi Klojen yang disablon manual, tersedia tiga ukuran.", photos: ["textile"], added: 100, stock: [15, 20, 15], w: 6, q: 4.7, options: [{ name: "Ukuran", values: ["M", "L", "XL"] }] },
+  { key: "tote-pasar-bunga", seller: "rara", cat: "tote-bag", name: "Tote Bag Pasar Bunga", price: 68000, short: "Tas kanvas ilustrasi kios bunga.", desc: "Tas kanvas dengan sablon kios bunga dan kantong kecil untuk menyimpan kartu.", photos: ["bag"], added: 75, stock: 32, w: 6, q: 4.6 },
+  { key: "jurnal-perjalanan-malang", seller: "alya", cat: "lainnya", name: "Jurnal Perjalanan Malang", price: 45000, short: "Jurnal untuk mencatat perjalanan.", desc: "Jurnal jilid benang dengan halaman bergaris dan kantong kecil untuk menyimpan tiket perjalanan.", photos: ["paper"], added: 95, stock: 35, w: 6, q: 4.8 },
+  { key: "bookmark-bunga-kering", seller: "alya", cat: "lainnya", name: "Pembatas Buku Bunga Kering", price: 18000, short: "Pembatas buku dari bunga kering.", desc: "Pembatas buku berisi susunan bunga kering dengan laminasi bening dan pita kain.", photos: ["paper", "craft"], added: 65, stock: 45, w: 7, q: 4.6 },
+  { key: "mangkuk-keramik-dinoyo", seller: "sinta", cat: "keramik", name: "Mangkuk Keramik Dinoyo", price: 65000, short: "Mangkuk gerabah glasir hangat.", desc: "Mangkuk keramik buatan tangan dengan glasir warna tanah untuk sajian kecil.", photos: ["ceramic"], added: 100, stock: 24, w: 5, q: 4.7 },
+  { key: "vas-silinder-dinoyo", seller: "sinta", cat: "keramik", name: "Vas Silinder Dinoyo", price: 78000, short: "Vas silinder untuk sudut rumah.", desc: "Vas silinder gerabah dengan tekstur garis tangan, cocok untuk rangkaian bunga kering.", photos: ["ceramic"], added: 70, stock: 20, w: 4, q: 4.6 },
+  { key: "poster-stasiun-kotabaru", seller: "yoga", cat: "postcard", name: "Poster Stasiun Kota Baru", price: 50000, short: "Poster ilustrasi stasiun kota.", desc: "Poster cetak matte ukuran A3 dengan ilustrasi fasad stasiun dan suasana perjalanan.", photos: ["art"], added: 105, stock: 30, w: 5, q: 4.7 },
+  { key: "notebook-peta-klojen", seller: "yoga", cat: "lainnya", name: "Notebook Peta Klojen", price: 35000, short: "Notebook sampul peta kawasan.", desc: "Notebook dengan sampul ilustrasi peta Klojen dan halaman polos untuk sketsa.", photos: ["paper"], added: 80, stock: 36, w: 6, q: 4.5 },
+  { key: "pouch-official-sdkm", seller: "official", cat: "tote-bag", name: "Pouch Official SDKM", price: 42000, short: "Pouch kanvas logo toko.", desc: "Pouch kanvas beritsleting dengan logo toko untuk alat tulis dan barang kecil.", photos: ["bag"], added: 115, stock: 40, w: 7, q: 4.6 },
+  { key: "gantungan-official-sdkm", seller: "official", cat: "kriya-kayu", name: "Gantungan Kunci Official SDKM", price: 20000, short: "Gantungan kayu logo toko.", desc: "Gantungan kunci kayu berukir logo Sesuatu DariKota Malang dengan ring logam.", photos: ["craft"], added: 90, stock: 60, w: 8, q: 4.7 },
   /* --- Dini Draws --- */
   { key: "kartu-pos-sudut-kayutangan", seller: "dini", cat: "postcard", name: "Kartu Pos Sudut Kayutangan", price: 15000, short: "Ilustrasi bangunan kolonial Kayutangan.", desc: "Kartu pos cetak tebal dengan ilustrasi cat air sudut bangunan kolonial Kayutangan Malang.", photos: ["postcard", "paper"], added: 150, stock: 22, w: 10, q: 4.8, limited: true },
   { key: "kartu-pos-pasar-bunga", seller: "dini", cat: "postcard", name: "Kartu Pos Pasar Bunga Splendid", price: 15000, short: "Suasana pasar bunga yang berwarna.", desc: "Kartu pos bergambar kios-kios bunga Pasar Splendid dengan warna cat air yang hangat.", photos: ["paper"], added: 112, stock: 30, w: 6, q: 4.6 },
@@ -255,6 +275,9 @@ const PRODUCTS: ProductSpec[] = [
 
 interface StorySpec { title: string; content: string; process: string | null; cover: string | null; proc: string[] }
 const STORIES: Record<string, StorySpec> = {
+  "postcard-senja-ijen": { title: "Menunggu Sore di Ijen", content: "Dini menggambar pohon lebih dulu, lalu menunggu bayangannya jatuh di pagar rumah untuk menentukan warna kartu pos ini.", process: "Sketsa pensil diwarnai dengan tiga sapuan cat air dan dicetak di kertas matte.", cover: "postcard", proc: ["workspace"] },
+  "jurnal-perjalanan-malang": { title: "Tempat Menyimpan Tiket Pulang", content: "Alya menjahit kantong kecil di halaman belakang setelah tiket kereta yang ia simpan di buku catatan jatuh di perjalanan.", process: "Halaman dilipat per delapan lembar, dijahit dengan benang, lalu diberi kantong kertas.", cover: "paper", proc: ["workspace", "craft"] },
+  "mangkuk-keramik-dinoyo": { title: "Garis Ibu Jari", content: "Sinta menyisakan satu lekukan kecil di sisi mangkuk agar tangan mudah memegangnya saat menyajikan kudapan.", process: "Mangkuk dibentuk di meja putar, dikeringkan, dibakar, lalu diberi glasir warna tanah.", cover: "ceramic", proc: ["craft"] },
   "kartu-pos-sudut-kayutangan": { title: "Kenangan di Tikungan Kayutangan", content: "Sudut ini selalu ramai saat sore hari. Bangunan lama dan kedai kecilnya menyimpan banyak cerita warga Malang.", process: "Disketsa langsung di lokasi menggunakan pensil 2B, lalu diwarnai dengan cat air di atas kertas cold-pressed.", cover: "postcard", proc: ["workspace", "art"] },
   "zine-cerita-kajoetangan": { title: "Cerita dari Teras Rumah Lama", content: "Zine ini mengumpulkan cerita singkat dari orang-orang yang tumbuh di sekitar koridor Kayutangan.", process: "Wawancara singkat, foto analog, dan sketsa tinta disusun menjadi buku saku.", cover: "paper", proc: ["workspace"] },
   "pin-enamel-trem-antik-malang": { title: "Trem yang Pernah Melintas", content: "Sebelum bus dan angkot, trem uap melintasi jalan-jalan utama Malang. Pin ini mengingatkan kita pada kota yang pernah berjalan pelan.", process: "Desain digambar ulang dari foto arsip, dicetak cetakan logam, lalu diisi enamel keras satu per satu.", cover: "craft", proc: ["craft", "workspace"] },
@@ -328,6 +351,10 @@ const STORE_REVIEW_TEXTS = [
   "Senang bisa mendukung kreator lokal lewat aplikasi ini.",
   "Admin sabar menjelaskan jadwal libur dan pickup.",
   "Aplikasinya simpel, tinggal pilih jam ambil. Mantap!",
+  "Saya datang sepulang kerja. Pesanan sudah dibungkus dan nama saya langsung ditemukan di kasir.",
+  "Awalnya cuma mau ambil kartu pos, malah kenalan sama karya perajin Dinoyo lewat cerita produknya.",
+  "Saya sempat salah ingat jam ambil. Detail pesanan di aplikasi membantu waktu menyusun rute ke toko.",
+  "Beli hadiah untuk teman yang pindah kota. Senang bisa memilih karya lokal sesuai anggaran.",
 ];
 const FIRST_NAMES = ["Ayu", "Bima", "Citra", "Dewi", "Eko", "Fitri", "Gilang", "Hana", "Indra", "Jihan", "Kevin", "Laras", "Maya", "Nanda", "Oki", "Putri", "Rangga", "Salsa", "Tegar", "Umi", "Vina", "Wahyu", "Yusuf", "Zahra", "Aldi", "Bella", "Candra", "Dian", "Erwin", "Farah", "Galih", "Hesti", "Ilham", "Jessica"];
 const LAST_NAMES = ["Pratama", "Wijaya", "Lestari", "Saputra", "Ramadhan", "Kusuma", "Santoso", "Hidayat", "Nugraha", "Anggraini", "Utami", "Firmansyah", "Setiawan", "Maharani", "Permana"];
@@ -402,6 +429,7 @@ function codExt(created: Date, slotStart: Date): number | null {
  */
 function findPickup(created: Date, lead: number, method: Method, exactDate?: string, past = false): { date: string; slot: string; ext: number } | null {
   const okSlot = (d: string, sl: string): boolean => {
+    if (d > addDays(wibDate(created), PICKUP_WINDOW_DAYS)) return false;
     if (!slotFree(d, sl)) return false;
     const start = wibAt(d, sl);
     if (start.getTime() < created.getTime() + 45 * MIN) return false;
@@ -559,8 +587,16 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
   if (!adminEmail || !adminRawPassword) throw new Error("Seed ditolak: SEED_ADMIN_EMAIL dan SEED_ADMIN_PASSWORD wajib didefinisikan di environment.");
   const demoRawPassword = process.env.SEED_DEMO_PASSWORD || adminRawPassword;
   const demoAdminEmail = process.env.SEED_DEMO_ADMIN_EMAIL || "demo.admin@sesuatu.test";
+  const practitionerAdminEmail = (process.env.SEED_PRACTITIONER_ADMIN_EMAIL || "demopraktisi@adminsdkm.com").trim().toLowerCase();
   const buyerEmail = process.env.SEED_BUYER_EMAIL || "buyer@test.com";
   const demoCreatorEmail = process.env.SEED_DEMO_CREATOR_EMAIL || "demo.creator@sesuatu.test";
+  const configuredEmails = [adminEmail, demoAdminEmail, practitionerAdminEmail, buyerEmail, ...creatorSpecs(demoCreatorEmail).map((c) => c.email)];
+  if (configuredEmails.some((email) => !/^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/.test(email))) {
+    throw new Error("Seed ditolak: setiap konfigurasi email harus berisi satu alamat email, bukan daftar dipisahkan koma.");
+  }
+  if (new Set(configuredEmails.map((email) => email.toLowerCase())).size !== configuredEmails.length) {
+    throw new Error("Seed ditolak: email admin, praktisi, pembeli, dan kreator harus berbeda.");
+  }
 
   // reset state modul supaya runSeed aman dipanggil lebih dari sekali
   rand = mulberry32(20261111);
@@ -604,7 +640,7 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
   ];
   const openDay = (offset: number): string => { let d = addDays(TODAY, offset); while (isoWeekday(d) === WEEKLY_OFF) d = addDays(d, 1); return d; };
   const h1 = openDay(6);
-  const h2s = openDay(12);
+  const h2s = openDay(9);
   const h2e = addDays(h2s, 2);
   const h3 = openDay(22);
   HOLIDAYS = [
@@ -632,6 +668,7 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
   };
   const admin = addUser("admin", "Admin Sesuatu DariKota", adminEmail, "admin", "portraitTwo", agoDate(245), 0, adminHash);
   const demoAdmin = addUser("demo-admin", "Admin Demo SDKM", demoAdminEmail, "admin", "portraitTwo", agoDate(200));
+  addUser("practitioner-admin", "Admin Demo Praktisi", practitionerAdminEmail, "admin", null, agoDate(1), 0, adminHash);
 
   const creators: CreatorRec[] = [];
   for (const spec of creatorSpecs(demoCreatorEmail)) {
@@ -650,13 +687,13 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
   const salsa = addUser("salsa", "Salsa Rahmadani", "salsa.demo@sesuatudarikota.test", "buyer", null, agoDate(30), 1);
   const generated: UserRec[] = [];
   const usedEmails = new Set(users.map((u) => u.email));
-  for (let i = 0; i < FIRST_NAMES.length; i++) {
-    const first = FIRST_NAMES[i];
-    const last = LAST_NAMES[(i * 7 + 3) % LAST_NAMES.length];
+  for (let i = 0; i < GENERATED_BUYERS; i++) {
+    const first = FIRST_NAMES[i % FIRST_NAMES.length];
+    const last = LAST_NAMES[(i * 7 + 3 + Math.floor(i / FIRST_NAMES.length)) % LAST_NAMES.length];
     let email = `${first}.${last}`.toLowerCase() + "@sesuatudarikota.test";
     if (usedEmails.has(email)) email = `${first}.${last}${i}`.toLowerCase() + "@sesuatudarikota.test";
     usedEmails.add(email);
-    const ago = Math.max(4, Math.round(168 - i * 4.9 + rint(-3, 3)));
+    const ago = Math.max(4, Math.round(168 - i * 164 / (GENERATED_BUYERS - 1) + rint(-3, 3)));
     const avatar = chance(0.3) ? pick(["portrait", "portraitTwo", "portraitThree"]) : null;
     generated.push(addUser(`b${i + 1}`, `${first} ${last}`, email, "buyer", avatar, agoDate(ago), pick([1, 1, 1, 2, 2, 3])));
   }
@@ -772,11 +809,11 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
 
   const dayCount = (d: number): number => {
     const ds = addDays(TODAY, -d);
-    const lam = 0.5 + 3.3 * Math.pow(1 - d / HIST_DAYS, 1.2);
+    const lam = 2 + 10 * Math.pow(1 - d / HIST_DAYS, 1.2);
     const wd = isoWeekday(ds);
     const boost = wd >= 5 ? 1.35 : wd === 1 ? 0.8 : 1;
     let n = Math.round(lam * boost * (0.6 + 0.8 * rand()));
-    if (d <= 7) n = Math.max(n, 3);
+    if (d <= 7) n = Math.max(n, 8);
     return n;
   };
 
@@ -839,10 +876,14 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
     mk({ user: buyer, method, outcome, created: ct, date: TODAY, slot: sl, adminNotified: passed && i % 2 === 0 });
   });
 
-  // (b) pickup mendatang: lunas, tersebar 1-5 hari ke depan -> "Pickup terdekat", "Siap pickup", QR pembeli
-  for (let i = 0; i < 12; i++) {
-    const created = new Date(NOW.getTime() - rint(120, 3500) * MIN);
-    mk({ user: i === 0 ? budi : i === 1 ? budi : i === 2 ? sari : i === 3 ? rizal : undefined, method: "midtrans", outcome: "lunas", created, lead: 1 + Math.floor(i / 3) });
+  // (b) Enam pesanan lunas per hari buka dalam 14 hari ke depan; tidak ada transaksi masa depan.
+  for (let day = 1; day <= PICKUP_WINDOW_DAYS; day++) {
+    const date = addDays(TODAY, day);
+    if (isClosed(date)) continue;
+    for (let i = 0; i < 6; i++) {
+      const created = minusMin(NOW, 10 + i);
+      mk({ user: i < namedBuyers.length ? namedBuyers[i] : undefined, method: "midtrans", outcome: "lunas", created, date });
+    }
   }
 
   // (c) COD menunggu bayar (hold masih berjalan), satu di antaranya hold diperpanjang admin
@@ -1055,7 +1096,7 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
   // ulasan umum toko (productId null): hanya pengguna yang pernah punya pesanan selesai, satu per pengguna
   const firstDone = new Map<string, Date>();
   for (const o of orders) if (o.status === "selesai" && o.completedAt && !firstDone.has(o.user.id)) firstDone.set(o.user.id, o.completedAt);
-  const storeAuthors = [...namedBuyers, ...shuffle(allBuyers.filter((u) => !namedBuyers.includes(u) && firstDone.has(u.id)))].filter((u) => firstDone.has(u.id)).slice(0, 14);
+  const storeAuthors = [...namedBuyers, ...shuffle(allBuyers.filter((u) => !namedBuyers.includes(u) && firstDone.has(u.id)))].filter((u) => firstDone.has(u.id)).slice(0, 28);
   storeAuthors.forEach((u, i) => {
     const first = firstDone.get(u.id)!;
     const at = new Date(Math.min(first.getTime() + rint(1, 40) * DAY, NOW.getTime() - 2 * HOUR));
@@ -1182,6 +1223,7 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
   const accounts = [
     { role: "admin", email: adminEmail },
     { role: "admin (demo)", email: demoAdminEmail },
+    { role: "admin (praktisi)", email: practitionerAdminEmail },
     { role: "pembeli (utama)", email: buyerEmail },
     { role: "kreator (demo)", email: demoCreatorEmail },
     { role: "kreator", email: "dini@sesuatudarikota.com" },
@@ -1195,7 +1237,7 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
   console.log(`  pengguna ${summary.users} | kreator ${summary.creators} (+Official Store) | produk ${summary.products} | pesanan ${summary.orders} | ulasan ${summary.reviews}`);
   console.log(`  notifikasi ${summary.notifications} | pergerakan stok ${summary.stockMovements} | laporan final ${summary.reports} bulan`);
   console.log(`  libur mingguan: ISO hari ke-${WEEKLY_OFF} | libur tanggal: ${HOLIDAYS.map((h) => (h.start === h.end ? h.start : `${h.start}..${h.end}`)).join(", ")}`);
-  console.log("Akun demo (password: SEED_DEMO_PASSWORD, atau SEED_ADMIN_PASSWORD bila kosong; admin utama pakai SEED_ADMIN_PASSWORD):");
+  console.log("Akun demo (password: SEED_DEMO_PASSWORD, atau SEED_ADMIN_PASSWORD bila kosong; admin utama dan praktisi pakai SEED_ADMIN_PASSWORD):");
   for (const a of accounts) console.log(`  - ${a.role}: ${a.email}`);
   console.log("Catatan: jalankan ulang seeder tepat sebelum demo agar data 'hari ini' dan masa hold tetap segar.");
   return summary;
