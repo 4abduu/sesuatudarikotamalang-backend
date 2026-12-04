@@ -56,9 +56,9 @@ function memoryClient() {
   const db = memoryClient();
   const summary = await runSeed(db.client);
   const r = db.rows;
-  assert(summary.users >= 118);
+  assert(summary.users === 66);
   assert(summary.products >= 62);
-  assert(summary.orders >= 900);
+  assert(summary.orders >= 300 && summary.orders <= 600);
   assert(summary.reports >= 4);
   assert.equal(new Set(r.user.map((u) => u.email.toLowerCase())).size, r.user.length);
   const practitioner = r.user.find((u) => u.email === "demopraktisi@adminsdkm.com");
@@ -76,14 +76,14 @@ function memoryClient() {
   }
   const future = r.order.filter((o) => o.pickupDate.toISOString().slice(0, 10) > today && o.status === "lunas");
   assert(r.payment.every((p) => !p.paidAt || p.paidAt <= now), "pembayaran di masa depan");
-  assert(future.length >= 48);
+  assert(future.length >= 24);
   for (let offset = 1; offset <= 14; offset++) {
     const date = new Date(new Date(`${today}T00:00:00Z`).getTime() + offset * 86400000);
     const iso = date.toISOString().slice(0, 10);
     const closed = r.appSettings[0].weeklyOffDays.includes(date.getUTCDay() || 7) || r.pickupHoliday.some((h) => date >= h.startDate && date <= h.endDate);
     // Tepat tengah malam, hari ke-14 belum bisa dipesan oleh transaksi yang dibuat kemarin.
     if (!closed && offset <= (day(new Date(now.getTime() - 15 * 60000)) === today ? 14 : 13)) {
-      assert(future.filter((o) => o.pickupDate.toISOString().slice(0, 10) === iso).length >= 6, `pickup kosong: ${iso}`);
+      assert(future.filter((o) => o.pickupDate.toISOString().slice(0, 10) === iso).length >= 3, `pickup kosong: ${iso}`);
     }
   }
   for (const v of r.productVariant) {

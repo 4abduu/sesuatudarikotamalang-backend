@@ -34,7 +34,7 @@ const WIB_MS = 7 * HOUR;
 const NOW = new Date();
 const HIST_DAYS = 165; // lama "riwayat" pesanan ke belakang
 const PICKUP_WINDOW_DAYS = 14;
-const GENERATED_BUYERS = 100;
+const GENERATED_BUYERS = 48;
 const DEADLINE_DAYS = 14; // = AppSettings.pickupDeadlineDays
 const LEAD_MINUTES = 30; // = AppSettings.pickupLeadMinutes
 
@@ -809,11 +809,11 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
 
   const dayCount = (d: number): number => {
     const ds = addDays(TODAY, -d);
-    const lam = 2 + 10 * Math.pow(1 - d / HIST_DAYS, 1.2);
+    const lam = 0.6 + 3.6 * Math.pow(1 - d / HIST_DAYS, 1.2);
     const wd = isoWeekday(ds);
     const boost = wd >= 5 ? 1.35 : wd === 1 ? 0.8 : 1;
     let n = Math.round(lam * boost * (0.6 + 0.8 * rand()));
-    if (d <= 7) n = Math.max(n, 8);
+    if (d <= 7) n = Math.max(n, 3);
     return n;
   };
 
@@ -876,11 +876,11 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
     mk({ user: buyer, method, outcome, created: ct, date: TODAY, slot: sl, adminNotified: passed && i % 2 === 0 });
   });
 
-  // (b) Enam pesanan lunas per hari buka dalam 14 hari ke depan; tidak ada transaksi masa depan.
+  // (b) Tiga pesanan lunas per hari buka dalam 14 hari ke depan; tidak ada transaksi masa depan.
   for (let day = 1; day <= PICKUP_WINDOW_DAYS; day++) {
     const date = addDays(TODAY, day);
     if (isClosed(date)) continue;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 3; i++) {
       const created = minusMin(NOW, 10 + i);
       mk({ user: i < namedBuyers.length ? namedBuyers[i] : undefined, method: "midtrans", outcome: "lunas", created, date });
     }
